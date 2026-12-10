@@ -1,0 +1,144 @@
+﻿CENTRAL DE AVISOS ACADÊMICOS
+Explicação detalhada do projeto e do código
+
+1. VISÃO GERAL
+
+Este projeto é um protótipo acadêmico para criar, consultar e distribuir avisos de uma comunidade universitária. Ele combina uma aplicação web com processos Python executados separadamente, chamados workers. O servidor recebe as ações das pessoas e grava avisos e tarefas em um banco SQLite. Os workers consultam as tarefas e fazem trabalho que pode demorar, como preparar notificações, pedir uma mensagem ao Gemini, gerar uma imagem ou publicar um conteúdo numa rede social.
+
+A aplicação foi feita com FastAPI. As páginas HTML são renderizadas com Jinja2, os dados são mapeados para tabelas com SQLAlchemy e, por padrão, o banco é o arquivo local spd.db. A interface pode ser acessada em http://localhost:8000 depois de iniciar o servidor.
+
+O projeto oferece:
+- login e perfis de secretaria, professor e aluno;
+- publicação de avisos institucionais e avisos destinados a turmas;
+- visualização de avisos conforme o perfil, a matrícula e as turmas atribuídas ao professor;
+- criação de notificações por e-mail, inicialmente simuladas no terminal;
+- preparação de uma mensagem institucional com IA para revisão;
+- geração ou envio manual de uma imagem para acompanhar a publicação;
+- publicação manual confirmada no Telegram, Facebook ou Instagram, quando as credenciais necessárias estão configuradas.
+
+A geração de texto, a geração de imagem e as integrações sociais são recursos opcionais. Sem suas credenciais, o núcleo do site continua funcionando; essas tarefas opcionais não poderão ser concluídas por serviços externos.
+
+2. COMO A APLICAÇÃO É ORGANIZADA
+
+app/main.py — É a camada web e o ponto central dos fluxos. Define a aplicação FastAPI, páginas, rotas HTTP, validação de formulários, autenticação de sessão, regras de autorização e acesso ao banco. Quando o servidor começa, cria as tabelas e chama a rotina de dados demonstrativos. A rota principal mostra a página de login ou os avisos que o usuário pode consultar. Outras rotas criam avisos, apresentam o rascunho de publicação, recebem imagens, mostram estados de tarefas e colocam tarefas nas filas.
+
+app/models.py — Define os modelos SQLAlchemy, que correspondem às tabelas do banco:
+- User: pessoa, e-mail, hash da senha e papel (secretaria, professor ou aluno);
+- ClassGroup: turma;
+- TeachingAssignment: vínculo entre professor e turma;
+- Enrollment: matrícula de aluno em turma;
+- Notice: aviso, conteúdo, autor, tipo e, quando aplicável, turma;
+- Notification: trabalho de notificação associado a um aviso e destinatário;
+- SocialGenerationJob: trabalho de geração de texto de publicação;
+- SocialImage: referência a uma imagem armazenada no disco;
+- ImageGenerationTask: trabalho de geração de imagem;
+- TelegramPublishTask, FacebookPublishTask e InstagramPublishTask: trabalhos e resultados de publicação em cada canal.
+
+As tabelas de tarefas guardam estados, tentativas, erros e identificadores devolvidos por alguns serviços. Isso permite à interface informar se um trabalho aguarda, está sendo processado, terminou ou falhou.
+
+app/database.py — Cria o mecanismo de banco de dados e as sessões SQLAlchemy. O padrão é SQLite local (`sqlite:///./spd.db`), mas o endereço pode ser alterado pela variável DATABASE_URL.
+
+app/config.py — Lê configurações do ambiente: banco, chave de sessão, SMTP, Gemini, Cloudflare, Telegram e APIs da Meta (Facebook/Instagram). Segredos devem ser fornecidos no ambiente em que o servidor ou worker roda, nunca gravados no repositório.
+
+app/security.py — Gera e verifica hashes PBKDF2 das senhas. A senha não é armazenada em texto puro no banco.
+
+app/seed.py — Insere registros de demonstração na primeira inicialização, somente quando ainda não existem usuários. São criadas uma secretaria, uma professora, uma aluna e uma turma com seus vínculos. A senha é propositalmente fixa para facilitar a demonstração; não é uma credencial para produção.
+
+app/templates/ e app/static/ — Contêm as páginas HTML e o CSS. index.html mostra login e painel principal. social_draft.html apresenta o rascunho institucional, acompanha o estado dos trabalhos e permite revisar conteúdo e confirmar uma publicação. O navegador consulta periodicamente o estado das tarefas para atualizar a página.
+
+prompts/gerar_mensagem_unica_v2.txt — Instruções usadas para pedir ao Gemini uma mensagem institucional a partir do título e conteúdo do aviso.
+
+requirements.txt — Bibliotecas Python necessárias para instalar e executar o projeto.
+
+uploads/social/ — Diretório local para imagens. O repositório mantém apenas um arquivo vazio de referência (`.gitkeep`); imagens geradas ou enviadas ficam fora do Git.
+
+3. PERFIS, AVISOS E CONTROLE DE ACESSO
+
+A secretaria pode criar avisos institucionais. Professores podem criar avisos para as turmas que lhes foram atribuídas. Um aviso pode ser institucional ou específico de uma turma. A aplicação consulta os vínculos de matrícula e docência para determinar quais avisos cada usuário pode ver. A secretaria consulta avisos institucionais; alunos e professores podem ver os institucionais e os destinados às turmas às quais estão vinculados.
+
+O login compara a senha digitada com o hash registrado. Depois do login, o identificador do usuário fica numa sessão assinada por middleware. As rotas que exigem login chamam funções de proteção; rotas do rascunho social também verificam o perfil de secretaria e a relação entre usuário, aviso e tarefa.
+
+Ao criar um aviso, o servidor registra o aviso no banco. Para avisos destinados a usuários, também cria registros de notificação para os destinatários pertinentes. Avisos institucionais são destinados aos públicos acadêmicos configurados pelo fluxo; avisos de turma são direcionados conforme as matrículas. As restrições únicas no banco ajudam a evitar vínculos ou notificações duplicadas para a mesma combinação.
+
+4. ONDE O PARALELISMO E A DISTRIBUIÇÃO APARECEM
+
+O projeto aplica os conceitos principalmente separando responsabilidades em processos independentes. O servidor web não precisa esperar que o envio de e-mail ou uma chamada a um serviço de IA termine para aceitar uma tarefa. Ele grava a tarefa como pendente e responde à interface. Um worker separado encontra essa tarefa, muda seu estado para processamento, executa o trabalho e grava o resultado. A interface consulta o banco e exibe as atualizações.
+
+Visão simplificada do fluxo:
+
+  Usuário / navegador
+          |
+          v
+  FastAPI (app/main.py) ---- grava aviso e tarefas ----> SQLite (spd.db)
+                                                          ^       ^
+                                                          |       |
+                                              worker lê tarefas e atualiza estados
+                                                          |
+                       +------------------+---------------+------------------+
+                       |                  |               |                  |
+                 worker.py          worker_ia.py   worker_imagem.py   workers sociais
+                   e-mail             Gemini          Cloudflare       Telegram/Meta
+
+Há concorrência porque o servidor e os workers são processos distintos que podem estar ativos ao mesmo tempo. Eles trabalham de forma assíncrona no sentido arquitetural: o pedido é colocado numa fila persistida e processado fora do pedido HTTP. Cada canal possui uma tabela própria e um worker dedicado, então, por exemplo, a publicação no Instagram não precisa ser executada pelo processo que envia e-mails. Os workers de texto e de imagem também fazem chamadas externas fora do servidor web.
+
+As filas são implementadas como tabelas SQLite, não por RabbitMQ, Redis ou outro message broker. Um worker procura tarefas com estado `pending`; os workers de IA, imagem e redes sociais tentam reivindicar a tarefa por meio de uma atualização condicional para `processing`. Essa mudança evita que dois workers cooperativos reivindiquem a mesma tarefa ao mesmo tempo. Depois, eles registram `completed`, `sent` ou `failed`, além de tentativas e mensagens de erro quando disponíveis. Alguns workers retomam trabalhos deixados em `processing` após interrupções; os workers Meta marcam publicação interrompida como falha para que a pessoa confira o canal antes de tentar de novo.
+
+Isto demonstra separação de processos, filas persistidas, concorrência, estados de tarefas e integração de serviços distribuídos por rede. Porém, na configuração padrão, é mais preciso chamar o sistema de aplicação multiprocesso com processamento distribuído por workers locais: servidor, banco e workers rodam na mesma máquina e compartilham o mesmo arquivo SQLite. Não é um cluster distribuído de alta disponibilidade e o SQLite local não é um broker robusto para várias máquinas. Para escalar workers em servidores diferentes, seria necessário usar um banco compartilhado apropriado e, idealmente, um broker como RabbitMQ, Redis ou outro serviço de fila, além de definir monitoramento, controle de duplicidade e implantação.
+
+5. CICLO DE CADA TIPO DE TAREFA
+
+5.1 Notificações por e-mail — worker.py consulta periodicamente a tabela `notifications` e seleciona notificações pendentes. app/tasks.py carrega o aviso e o destinatário. Sem SMTP_HOST, imprime o e-mail no terminal e marca o resultado como `simulated`; assim, o protótipo não envia mensagens para a internet por padrão. Com SMTP configurado, tenta enviar o e-mail e registra o resultado. Há limite de até três tentativas para falhas de envio. O worker espera brevemente entre verificações quando não encontra trabalho.
+
+5.2 Mensagem institucional por IA — Ao publicar o aviso institucional, o servidor registra um SocialGenerationJob pendente. worker_ia.py reivindica o trabalho e chama app/social_ai.py. Esse módulo lê o prompt em `prompts/`, insere o título e o conteúdo do aviso e pede ao Gemini uma resposta estruturada com o campo `mensagem`. Se houver indisponibilidade ou resposta inválida, tenta o modelo alternativo configurado em algumas situações. A mensagem fica salva no rascunho para revisão e edição da secretaria; não é publicada automaticamente.
+
+5.3 Imagem — A secretaria pode enviar uma imagem própria ou solicitar geração. No envio manual, o servidor limita o tamanho, verifica assinatura de arquivo para aceitar JPG, PNG ou WebP e grava o arquivo em `uploads/social/`, mantendo no banco seu nome e tipo. Para geração, worker_imagem.py consome uma tarefa de imagem e usa app/image_ai.py para enviar uma descrição à API Cloudflare Workers AI com o modelo FLUX.1 schnell. O código compõe uma arte vertical 4:5 e aplica o texto final do rascunho sobre o fundo, em vez de depender que o gerador desenhe texto legível. A imagem fica associada ao rascunho e continua sujeita à revisão humana.
+
+5.4 Telegram — A secretaria confirma a publicação na interface. O servidor cria uma TelegramPublishTask e worker_telegram.py envia texto ou imagem com legenda por meio da API do Telegram. O estado, identificador da mensagem e eventuais falhas são guardados. O destino e o token são configurações externas.
+
+5.5 Facebook — Após a confirmação, worker_facebook.py usa a Graph API da Meta para publicar texto no feed ou foto com legenda numa Página. São necessários o ID da Página e um token válido. A tarefa concluída guarda o identificador devolvido pela API.
+
+5.6 Instagram — worker_instagram.py exige texto, imagem, ID da conta profissional, token e uma URL HTTPS pública para a imagem. Primeiro solicita à API da Meta um contêiner de mídia, aguarda o processamento da imagem e depois pede a publicação. O projeto tem `public_image_server.py`, um servidor limitado a imagens registradas no banco. Para a API do Instagram alcançar essa imagem durante uma demonstração local, é necessário expor esse servidor por uma URL HTTPS/túnel. Esse servidor de imagens é separado do site principal.
+
+As publicações sociais são ações externas reais quando credenciais válidas estão configuradas. A interface exige uma confirmação manual; a IA não envia conteúdo às redes por conta própria. Se uma conexão falhar durante uma publicação, pode ser necessário verificar o canal antes de repetir, pois a API pode ter recebido a solicitação mesmo que a resposta não tenha chegado ao worker.
+
+6. SIGNIFICADO DOS ESTADOS
+
+Os principais estados usados nas filas são:
+- `pending`: aguarda um worker;
+- `processing`: um worker reivindicou e está executando;
+- `completed`: uma geração terminou;
+- `sent`: uma publicação ou envio foi confirmado pelo serviço;
+- `simulated`: mensagem de e-mail exibida localmente, sem envio real;
+- `failed`: tarefa falhou ou exige intervenção.
+
+Os campos `attempts` contam tentativas em vários tipos de tarefa e `last_error` guarda informações de falha. No navegador, a página de rascunho consulta a rota de estado em intervalos para refletir progresso sem exigir recarregar manualmente a página.
+
+7. COMO EXECUTAR
+
+Na pasta do repositório, crie um ambiente Python, instale dependências e inicie a aplicação:
+
+  python -m venv .venv
+
+Windows PowerShell:
+  .\.venv\Scripts\Activate.ps1
+  python -m pip install -r requirements.txt
+  python -m uvicorn app.main:app --reload
+
+macOS/Linux:
+  source .venv/bin/activate
+  python -m pip install -r requirements.txt
+  python -m uvicorn app.main:app --reload
+
+Abra http://localhost:8000. Para ver as notificações simuladas, abra outro terminal na pasta do projeto, ative o mesmo ambiente virtual e rode `python worker.py`. Os demais workers também precisam de terminais próprios e das variáveis de ambiente do serviço correspondente. Não é necessário iniciar todos para usar o login, consultar avisos e testar a criação básica.
+
+A conta de demonstração da cópia preparada para Git usa e-mails `example.com`; a senha comum de demonstração é `SPD2026!`. Isso é apenas para execução local e não deve ser tratado como autenticação segura para uma instalação pública.
+
+8. CONFIGURAÇÕES E LIMITES DO PROTÓTIPO
+
+As integrações usam variáveis de ambiente, incluindo `DATABASE_URL`, `SESSION_SECRET`, `SMTP_*`, `GEMINI_API_KEY`, `GEMINI_MODEL`, `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_IMAGE_STEPS`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `FACEBOOK_PAGE_ID`, `FACEBOOK_PAGE_ACCESS_TOKEN`, `INSTAGRAM_USER_ID`, `INSTAGRAM_PAGE_ACCESS_TOKEN` e `INSTAGRAM_PUBLIC_BASE_URL`. Cada processo precisa receber as configurações usadas por ele. Nunca coloque tokens, senhas ou chaves no código, README, arquivos enviados ao GitHub ou capturas de tela.
+
+O banco e os arquivos enviados ficam no disco local; não há painel de cadastro de usuários, administração completa de turmas ou implantação automatizada. A chave de sessão padrão serve somente a desenvolvimento e deve ser substituída em qualquer implantação. A aplicação local não deve ser exposta à internet sem revisar HTTPS, cookies seguros, credenciais, permissões, armazenamento, banco de dados e limites das APIs. O projeto é uma demonstração didática dos fluxos e da arquitetura, não uma plataforma pronta para uso institucional real.
+
+9. RESUMO
+
+O sistema recebe e organiza avisos acadêmicos, aplica regras de visibilidade por perfil e turma, cria trabalhos de notificação e de publicação, e permite que processos independentes consumam esses trabalhos. A separação entre API web e workers mostra como tarefas potencialmente lentas podem ser desacopladas e processadas em paralelo. O SQLite funciona como persistência compartilhada e fila simples no protótipo. Essa solução é adequada para demonstração local do conceito; uma implantação distribuída de maior escala precisaria de infraestrutura compartilhada e um broker de mensagens dedicado.

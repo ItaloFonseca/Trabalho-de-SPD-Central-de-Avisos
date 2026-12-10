@@ -1,0 +1,3 @@
+PROMPT OBSOLETO
+
+A versao atual e prompts/gerar_mensagem_unica_v2.txt. O worker carrega essa versao para gerar uma mensagem institucional unica.

@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Central de Avisos Acadêmicos</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <main class="page">
+    <header class="topbar">
+      <div>
+        <p class="eyebrow">Universidade do Estado do Amazonas</p>
+        <h1>Central de Avisos Acadêmicos</h1>
+      </div>
+      {% if user %}
+      <form action="/logout" method="post">
+        <span class="user-label">{{ user.name }} · {{ user.role }}</span>
+        <button class="button button-quiet" type="submit">Sair</button>
+      </form>
+      {% endif %}
+    </header>
+
+    {% if not user %}
+    <section class="card login-card">
+      <h2>Entrar</h2>
+      <p class="muted">Use uma das contas fictícias preparadas para a demonstração.</p>
+      {% if error %}<p class="error">{{ error }}</p>{% endif %}
+      <form action="/login" method="post" class="stack">
+        <label>E-mail<input name="email" type="email" required autocomplete="username"></label>
+        <label>Senha<input name="password" type="password" required autocomplete="current-password"></label>
+        <button class="button" type="submit">Entrar</button>
+      </form>
+      <details class="demo-accounts">
+        <summary>Contas de demonstração</summary>
+        <p>Senha para todas: <code>SPD2026!</code></p>
+        <ul>
+          <li>Secretaria: testesdoitalo@gmail.com</li>
+          <li>Professora Ana: kenenon7@gmail.com</li>
+          <li>Aluna Alice: italoff2718@gmail.com</li>
+        </ul>
+      </details>
+    </section>
+    {% else %}
+      {% if user.role in ["secretaria", "professor"] %}
+      <section class="card composer">
+        <h2>Publicar aviso</h2>
+        <form action="/api/notices" method="post" class="stack">
+          <label>Título<input name="title" maxlength="180" required></label>
+          <label>Conteúdo<textarea name="body" rows="4" required></textarea></label>
+          {% if user.role == "secretaria" %}
+          <input type="hidden" name="kind" value="institucional">
+          <p class="hint">Este aviso será destinado a alunos e professores.</p>
+          {% else %}
+          <input type="hidden" name="kind" value="turma">
+          <label>Turma
+            <select name="class_group_id" required>
+              <option value="">Selecione uma das suas turmas</option>
+              {% for class_group in classes %}
+              <option value="{{ class_group.id }}">{{ class_group.code }} · {{ class_group.name }}</option>
+              {% endfor %}
+            </select>
+          </label>
+          {% endif %}
+          <button class="button" type="submit">Publicar aviso</button>
+        </form>
+      </section>
+      {% endif %}
+
+      {% if user.role in ["secretaria", "professor"] %}
+      <section class="notices-section published-section" id="meus-avisos">
+        <div class="section-heading">
+          <div><p class="eyebrow">Publicações feitas por você</p><h2>Meus avisos publicados</h2></div>
+          <span class="count">{{ published_notices|length }} avisos</span>
+        </div>
+        {% if published_notices %}
+          <div class="notice-list">
+          {% for notice in published_notices %}
+            <article class="card notice">
+              <div class="notice-meta">
+                <span class="badge">{{ "Institucional" if notice.kind == "institucional" else notice.class_group.code }}</span>
+                <time>{{ notice.created_at.strftime("%d/%m/%Y %H:%M") }}</time>
+              </div>
+              <h3>{{ notice.title }}</h3>
+              <p class="notice-body">{{ notice.body }}</p>
+              <p class="byline">{% if notice.class_group %}{{ notice.class_group.name }}{% else %}Enviado a alunos e professores{% endif %}</p>
+              {% if user.role == "secretaria" %}
+              <a class="button button-quiet draft-link" href="/secretaria/avisos/{{ notice.id }}/publicacao">Ver rascunhos da publica&ccedil;&atilde;o</a>
+              {% endif %}
+            </article>
+          {% endfor %}
+          </div>
+        {% else %}
+          <div class="card empty">Você ainda não publicou avisos.</div>
+        {% endif %}
+      </section>
+      {% endif %}
+
+      <section class="notices-section" id="avisos-disponiveis">
+        <div class="section-heading">
+          <div><p class="eyebrow">Área do usuário</p><h2>Avisos disponíveis</h2></div>
+          <span class="count">{{ notices|length }} avisos</span>
+        </div>
+        {% if user.role == "aluno" %}
+        <form action="/" method="get" class="notice-filter">
+          <label for="origem">Filtrar por origem</label>
+          <select id="origem" name="origem" onchange="this.form.submit()">
+            <option value="todas" {% if selected_origin == "todas" %}selected{% endif %}>Todas as origens</option>
+            <option value="institucional" {% if selected_origin == "institucional" %}selected{% endif %}>Secretaria</option>
+            <option value="turma" {% if selected_origin == "turma" %}selected{% endif %}>Professor / turma</option>
+          </select>
+          <noscript><button class="button button-quiet" type="submit">Filtrar</button></noscript>
+        </form>
+        {% endif %}
+        {% if notices %}
+          <div class="notice-list">
+          {% for notice in notices %}
+            <article class="card notice">
+              <div class="notice-meta">
+                <span class="badge">{{ "Institucional" if notice.kind == "institucional" else notice.class_group.code }}</span>
+                <time>{{ notice.created_at.strftime("%d/%m/%Y %H:%M") }}</time>
+              </div>
+              <h3>{{ notice.title }}</h3>
+              <p class="notice-body">{{ notice.body }}</p>
+              <p class="byline">Publicado por {{ notice.author.name }}{% if notice.class_group %} · {{ notice.class_group.name }}{% endif %}</p>
+            </article>
+          {% endfor %}
+          </div>
+        {% else %}
+          <div class="card empty">Ainda não há avisos disponíveis para você.</div>
+        {% endif %}
+      </section>
+    {% endif %}
+    <footer>Protótipo acadêmico · dados fictícios</footer>
+  </main>
+</body>
+</html>

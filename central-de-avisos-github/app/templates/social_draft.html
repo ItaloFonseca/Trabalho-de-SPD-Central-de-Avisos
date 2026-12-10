@@ -1,0 +1,205 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Mensagem institucional · Central de Avisos Acadêmicos</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <main class="page">
+    <header class="topbar">
+      <div><p class="eyebrow">Universidade do Estado do Amazonas</p><h1>Mensagem institucional</h1></div>
+      <form action="/logout" method="post"><span class="user-label">{{ user.name }} · {{ user.role }}</span><button class="button button-quiet" type="submit">Sair</button></form>
+    </header>
+    <a class="back-link" href="/#meus-avisos">← Voltar para meus avisos</a>
+    <section class="card source-notice">
+      <p class="eyebrow">Aviso institucional publicado</p>
+      <div class="notice-meta"><span class="badge">Institucional</span><time>{{ notice.created_at.strftime("%d/%m/%Y %H:%M") }}</time></div>
+      <h2>{{ notice.title }}</h2><p class="notice-body">{{ notice.body }}</p><p class="byline">Publicado por {{ notice.author.name }}</p>
+    </section>
+    <section class="card draft-page-card">
+      <h2>Mensagem e rascunho</h2>
+      <p class="muted">Revise a mensagem única para as redes. O sistema ainda não publica automaticamente.</p>
+      {% if not job %}
+      <p class="hint">Ainda não há uma tarefa de geração de rascunho para este aviso.</p>
+      {% else %}
+      <p id="job-status" class="hint" aria-live="polite"></p>
+      <form id="retry-form" action="/api/social-jobs/{{ job.id }}/retry" method="post" hidden><button class="button button-quiet" type="submit">Tentar gerar a mensagem novamente</button></form>
+      <article id="draft-content" class="social-draft" {% if job.status != "completed" %}hidden{% endif %}>
+        <h3>Mensagem única para as redes</h3>
+        {% if saved %}<p class="success">Edição salva.</p>{% endif %}
+        <form action="/api/social-jobs/{{ job.id }}/instagram" method="post" class="stack">
+          <label for="instagram-text">Mensagem para as redes<textarea id="instagram-text" name="instagram_text" rows="10" required>{{ job.instagram_text or "" }}</textarea></label>
+          <button class="button" type="submit">Salvar edição</button>
+        </form>
+        <div id="image-preview-area" {% if not job.image %}hidden{% endif %}>
+          <img id="social-preview" class="social-preview" src="{% if job.image %}/api/social-jobs/{{ job.id }}/image?v={{ job.image.filename }}{% endif %}" alt="Imagem do rascunho para as redes">
+          <small id="image-preview-label">Imagem disponível para o rascunho.</small>
+          <form action="/api/social-jobs/{{ job.id }}/image/delete" method="post" class="stack">
+            <button id="delete-image-button" class="button button-quiet" type="submit">Excluir imagem</button>
+          </form>
+        </div>
+        <form id="upload-image-form" action="/api/social-jobs/{{ job.id }}/image" method="post" enctype="multipart/form-data" class="stack image-upload" {% if image_task and image_task.status in ["pending", "processing"] %}hidden{% endif %}>
+          <label id="upload-label">Imagem própria para acompanhar a publicação (JPG, PNG ou WebP; até 8 MB)
+            <input type="file" name="image" accept="image/jpeg,image/png,image/webp" required>
+          </label>
+          <button class="button button-quiet" type="submit">{% if job.image %}Substituir pela imagem escolhida{% else %}Anexar imagem própria{% endif %}</button>
+        </form>
+        <p id="image-status" class="hint" aria-live="polite"></p>
+        <form id="generate-image-form" action="/api/social-jobs/{{ job.id }}/generate-image" method="post" class="stack image-upload" {% if image_task and image_task.status in ["pending", "processing"] %}hidden{% endif %}>
+          <button class="button button-quiet" type="submit">Gerar imagem com IA</button>
+          <small>A imagem gerada ficará disponível para revisão. Você pode removê-la ou substituí-la pela sua.</small>
+        </form>
+        <section class="telegram-publish">
+          <h3>Publicação no Telegram</h3>
+          <p id="telegram-status" class="hint" aria-live="polite"></p>
+          <form id="telegram-publish-form" action="/api/social-jobs/{{ job.id }}/publish-telegram" method="post" {% if telegram_task and telegram_task.status in ["pending", "processing", "sent"] %}hidden{% endif %}>
+            <button id="telegram-publish-button" class="button" type="submit">{% if telegram_task and telegram_task.status == "failed" %}Tentar novamente{% else %}Publicar no Telegram{% endif %}</button>
+          </form>
+          <small>O envio só começa quando a secretaria clicar no botão. O destino é o canal de teste configurado.</small>
+        </section>
+        <section class="telegram-publish">
+          <h3>Publicação no Facebook</h3>
+          <p id="facebook-status" class="hint" aria-live="polite"></p>
+          <form id="facebook-publish-form" action="/api/social-jobs/{{ job.id }}/publish-facebook" method="post" {% if facebook_task and facebook_task.status in ["pending", "processing", "sent"] %}hidden{% endif %}>
+            <button id="facebook-publish-button" class="button" type="submit">{% if facebook_task and facebook_task.status == "failed" %}Tentar novamente{% else %}Publicar na Página do Facebook{% endif %}</button>
+          </form>
+          <small>Publica na Página configurada. O envio só começa após sua confirmação.</small>
+        </section>
+        <section class="telegram-publish">
+          <h3>Publicação no Instagram</h3>
+          <p id="instagram-status" class="hint" aria-live="polite"></p>
+          <form id="instagram-publish-form" action="/api/social-jobs/{{ job.id }}/publish-instagram" method="post" {% if instagram_task and instagram_task.status in ["pending", "processing", "sent"] %}hidden{% endif %}>
+            <button id="instagram-publish-button" class="button" type="submit">{% if instagram_task and instagram_task.status == "failed" %}Tentar novamente{% else %}Publicar no Instagram{% endif %}</button>
+          </form>
+          <small>Instagram exige uma imagem e uma URL pública acessível pela Meta. O envio só começa após sua confirmação.</small>
+        </section>
+        <small>Rascunho gerado em {{ job.created_at.strftime("%d/%m/%Y %H:%M") }}</small>
+      </article>
+      <script>
+        (() => {
+          const jobId = {{ job.id }};
+          const statusEl = document.getElementById("job-status");
+          const retryForm = document.getElementById("retry-form");
+          const draft = document.getElementById("draft-content");
+          const message = document.getElementById("instagram-text");
+          const imageStatus = document.getElementById("image-status");
+          const imageArea = document.getElementById("image-preview-area");
+          const preview = document.getElementById("social-preview");
+          const previewLabel = document.getElementById("image-preview-label");
+          const generateForm = document.getElementById("generate-image-form");
+          const uploadForm = document.getElementById("upload-image-form");
+          const deleteImageButton = document.getElementById("delete-image-button");
+          const telegramStatus = document.getElementById("telegram-status");
+          const telegramForm = document.getElementById("telegram-publish-form");
+          const telegramButton = document.getElementById("telegram-publish-button");
+          const facebookStatus = document.getElementById("facebook-status");
+          const facebookForm = document.getElementById("facebook-publish-form");
+          const facebookButton = document.getElementById("facebook-publish-button");
+          const instagramStatus = document.getElementById("instagram-status");
+          const instagramForm = document.getElementById("instagram-publish-form");
+          const instagramButton = document.getElementById("instagram-publish-button");
+          let previousJobStatus = "{{ job.status }}";
+          let previousImageUrl = "{{ '/api/social-jobs/' ~ job.id ~ '/image?v=' ~ job.image.filename if job.image else '' }}";
+          function jobMessage(data) {
+            if (data.status === "pending") return "Aguardando o worker de IA para gerar a mensagem…";
+            if (data.status === "processing") return "O Gemini está gerando a mensagem…";
+            if (data.status === "failed") return `Falha ao gerar a mensagem após ${data.attempts} tentativa(s). Confira o worker e tente novamente.`;
+            return "Mensagem gerada. A página verifica atualizações automaticamente.";
+          }
+          function imageMessage(data) {
+            if (data.image_status === "pending") return "Geração da imagem na fila. Aguardando o worker_imagem.py…";
+            if (data.image_status === "processing") return "O FLUX está gerando a imagem…";
+            if (data.image_status === "failed") return `Falha ao gerar a imagem após ${data.image_attempts} tentativa(s): ${data.image_error || "verifique o terminal do worker"}`;
+            return data.has_image ? "Imagem pronta para revisão." : "Você pode anexar uma imagem própria ou gerar uma com IA.";
+          }
+          async function refreshStatus() {
+            try {
+              const response = await fetch(`/api/social-jobs/${jobId}/status`, { headers: { Accept: "application/json" } });
+              if (!response.ok) return;
+              const data = await response.json();
+              statusEl.textContent = jobMessage(data);
+              statusEl.className = data.status === "failed" ? "error" : data.status === "completed" ? "success" : "hint";
+              retryForm.hidden = data.status !== "failed";
+              if (data.status === "completed") {
+                draft.hidden = false;
+                if (previousJobStatus !== "completed" && data.message && !message.value) message.value = data.message;
+              }
+              imageStatus.textContent = imageMessage(data);
+              imageStatus.className = data.image_status === "failed" ? "error" : data.has_image ? "success" : "hint";
+              if (data.has_image && data.image_url) {
+                imageArea.hidden = false;
+                if (data.image_url !== previousImageUrl) preview.src = data.image_url;
+                previewLabel.textContent = "Imagem disponível para o rascunho.";
+                previousImageUrl = data.image_url;
+              } else {
+                imageArea.hidden = true;
+              }
+              generateForm.hidden = ["pending", "processing"].includes(data.image_status);
+              uploadForm.hidden = ["pending", "processing"].includes(data.image_status);
+              deleteImageButton.disabled = ["pending", "processing"].includes(data.image_status);
+              const telegramState = data.telegram_status;
+              if (!data.telegram_ready) {
+                telegramStatus.textContent = "Configure as credenciais do Telegram no ambiente do servidor e do worker para habilitar a publicação.";
+                telegramStatus.className = "hint";
+              } else if (telegramState === "pending") {
+                telegramStatus.textContent = "Publicação na fila. Aguardando worker_telegram.py…";
+                telegramStatus.className = "hint";
+              } else if (telegramState === "processing") {
+                telegramStatus.textContent = "Enviando para o Telegram…";
+                telegramStatus.className = "hint";
+              } else if (telegramState === "sent") {
+                const sentAt = data.telegram_sent_at ? new Date(data.telegram_sent_at).toLocaleString("pt-BR") : "";
+                telegramStatus.textContent = `Publicado no canal de teste${sentAt ? ` em ${sentAt}` : ""}.`;
+                telegramStatus.className = "success";
+              } else if (telegramState === "failed") {
+                telegramStatus.textContent = `Falha: ${data.telegram_error || "consulte o terminal do worker"} Confira o canal antes de tentar novamente para evitar duplicidade.`;
+                telegramStatus.className = "error";
+              } else {
+                telegramStatus.textContent = "Pronto para publicar o texto e a imagem atual no canal de teste.";
+                telegramStatus.className = "hint";
+              }
+              telegramForm.hidden = !data.telegram_ready || ["pending", "processing", "sent"].includes(telegramState);
+              telegramButton.textContent = telegramState === "failed" ? "Tentar novamente" : "Publicar no Telegram";
+              const facebookState = data.facebook_status;
+              facebookStatus.textContent = !data.facebook_ready ? "Configure FACEBOOK_PAGE_ID e FACEBOOK_PAGE_ACCESS_TOKEN no servidor e no worker." : facebookState === "pending" ? "Na fila; aguardando worker_facebook.py…" : facebookState === "processing" ? "Publicando na Página do Facebook…" : facebookState === "sent" ? "Publicado na Página do Facebook." : facebookState === "failed" ? `Falha: ${data.facebook_error || "consulte o terminal do worker"}` : "Pronto para publicar na Página configurada.";
+              facebookStatus.className = facebookState === "failed" ? "error" : facebookState === "sent" ? "success" : "hint";
+              facebookForm.hidden = !data.facebook_ready || ["pending", "processing", "sent"].includes(facebookState);
+              facebookButton.textContent = facebookState === "failed" ? "Tentar novamente" : "Publicar na Página do Facebook";
+              const instagramState = data.instagram_status;
+              instagramStatus.textContent = !data.instagram_ready ? "Configure INSTAGRAM_USER_ID, INSTAGRAM_PAGE_ACCESS_TOKEN e INSTAGRAM_PUBLIC_BASE_URL no servidor e no worker." : !data.has_image ? "Anexe ou gere uma imagem para habilitar o Instagram." : instagramState === "pending" ? "Na fila; aguardando worker_instagram.py…" : instagramState === "processing" ? "Enviando imagem e publicando no Instagram…" : instagramState === "sent" ? "Publicado no Instagram." : instagramState === "failed" ? `Falha: ${data.instagram_error || "consulte o terminal do worker"}` : "Pronto para publicar no perfil profissional configurado.";
+              instagramStatus.className = instagramState === "failed" ? "error" : instagramState === "sent" ? "success" : "hint";
+              instagramForm.hidden = !data.instagram_ready || !data.has_image || ["pending", "processing", "sent"].includes(instagramState);
+              instagramButton.textContent = instagramState === "failed" ? "Tentar novamente" : "Publicar no Instagram";
+              const contentLocked = ["pending", "processing", "sent"].includes(telegramState) || ["pending", "processing", "sent"].includes(facebookState) || ["pending", "processing", "sent"].includes(instagramState);
+              message.disabled = contentLocked;
+              document.querySelector('#draft-content form[action$="/instagram"] button').disabled = contentLocked;
+              generateForm.hidden = ["pending", "processing"].includes(data.image_status) || contentLocked;
+              uploadForm.hidden = ["pending", "processing"].includes(data.image_status) || contentLocked;
+              deleteImageButton.disabled = ["pending", "processing"].includes(data.image_status) || contentLocked;
+              previousJobStatus = data.status;
+            } catch (_) { /* Mantém a página disponível se uma consulta falhar. */ }
+          }
+          statusEl.textContent = jobMessage({ status: previousJobStatus, attempts: {{ job.attempts }} });
+          imageStatus.textContent = "{{ 'Imagem disponível para o rascunho.' if job.image else ('Geração da imagem na fila.' if image_task and image_task.status == 'pending' else ('O FLUX está gerando a imagem.' if image_task and image_task.status == 'processing' else 'Você pode anexar uma imagem própria ou gerar uma com IA.')) }}";
+          telegramForm.addEventListener("submit", (event) => {
+            const warning = "A publicação será enviada ao canal de teste do Telegram. Confirma o envio?";
+            if (!window.confirm(warning)) event.preventDefault();
+          });
+          facebookForm.addEventListener("submit", (event) => {
+            if (!window.confirm("A publicação será enviada à Página do Facebook configurada. Confirma o envio?")) event.preventDefault();
+          });
+          instagramForm.addEventListener("submit", (event) => {
+            if (!window.confirm("A publicação será enviada ao perfil profissional do Instagram configurado. Confirma o envio?")) event.preventDefault();
+          });
+          setInterval(refreshStatus, 3000);
+          refreshStatus();
+        })();
+      </script>
+      {% endif %}
+    </section>
+    <footer>Protótipo acadêmico · dados fictícios</footer>
+  </main>
+</body>
+</html>

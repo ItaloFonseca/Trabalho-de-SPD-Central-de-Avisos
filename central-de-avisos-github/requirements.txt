@@ -1,0 +1,9 @@
+fastapi
+uvicorn
+SQLAlchemy
+jinja2
+python-multipart
+itsdangerous
+google-genai
+httpx
+Pillow
